@@ -38,7 +38,7 @@ def filter_num_impossible_values(dataset):
     masks = {
         'Peso':          dataset['Peso'] <= 0,
         'Altura':        dataset['Altura'] <= 0,
-        'IMC':           (dataset['IMC'] <= 0) | (dataset['IMC'] >= 70),
+        'IMC':           (dataset['IMC'] <= 7) | (dataset['IMC'] >= 70),
         'PA SISTOLICA':  (dataset['PA SISTOLICA'] < 40) | (dataset['PA SISTOLICA'] >= 250),
         'PA DIASTOLICA': (dataset['PA DIASTOLICA'] < 30) | (dataset['PA DIASTOLICA'] >= 180),
         'FC':            (dataset['FC'] <= 0) | (dataset['FC'] > 250),
