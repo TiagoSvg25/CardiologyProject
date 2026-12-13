@@ -74,6 +74,19 @@ def filter_time_impossible_values(dataset, visit_lo='2000-01-01', visit_hi='2025
 
     return masks
 
+def parse_dates(columnDate):
+    out = pd.Series(pd.NaT, index=columnDate.index, dtype='datetime64[ns]')
+
+    is_num = columnDate.map(lambda v: isinstance(v, (int, float)) and not pd.isna(v))
+    is_str = columnDate.map(lambda v: isinstance(v, str))
+
+    out[is_num] = pd.to_datetime(columnDate[is_num], unit='D', origin='1899-12-30', errors='coerce')
+
+    out[is_str] = pd.to_datetime(columnDate[is_str].str.strip(), format='%d/%m/%y', errors='coerce')
+
+    return out
+
+
 def get_variable_histogram(df, col, bins=30):
     fig, ax = plt.subplots(figsize=(8, 4))
 
@@ -270,3 +283,22 @@ def inspect_outliers(df, col, group_by=None, k=1.5, context_cols=None, n_show=20
         plt.show()
 
     return mask
+
+
+
+def build_scatter_plot(dataset, target_x, target_y,  title, color=None):
+
+    fig, ax = plt.subplots(figsize=(7,5))
+
+    if color is None:
+        sns.scatterplot(x=target_x, y=target_y, data=dataset, ax=ax)
+
+    else:
+        sns.scatterplot(x=target_x, y=target_y, data=dataset, color=color, ax=ax)
+
+    ax.set_title(title)
+
+    plt.tight_layout()
+    plt.show()
+
+    return ax
