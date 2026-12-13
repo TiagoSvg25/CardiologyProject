@@ -4,6 +4,7 @@ In this file will be functions that can be used in every part of the project and
 import re
 import numpy as np
 import pdfplumber
+import datetime
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -73,6 +74,75 @@ def filter_time_impossible_values(dataset, visit_lo='2000-01-01', visit_hi='2025
         print(f"{col}: {int(m.sum())} impossible values")
 
     return masks
+
+import re
+import datetime
+
+def _rescue_date(s):
+    parts = re.findall(r'\d+', str(s))
+    if len(parts) != 3:
+        return pd.NaT                       # '11/0503', '8anos/e/3/m', '4/anos'
+    d, m, y = parts
+    d, m = int(d), int(m)                   # '010' -> 10
+    if not (1 <= d <= 31 and 1 <= m <= 12):
+        return pd.NaT                       # '229/29/00'
+    if len(y) == 3 and y.startswith('0'):
+        y = y[1:]                          # '096' -> '96'
+    elif len(y) not in (2, 4):
+        return pd.NaT                       # '996', '200' stay ambiguous
+    fmt = '%d/%m/%Y' if len(y) == 4 else '%d/%m/%y'
+    return pd.to_datetime(f'{d}/{m}/{y}', format=fmt, errors='coerce')
+
+def parse_dates(col, fmts=('%d/%m/%Y', '%d/%m/%y'), rescue=True):
+    out = pd.Series(pd.NaT, index=col.index, dtype='datetime64[ns]')
+
+    is_ts  = col.map(lambda v: isinstance(v, (pd.Timestamp, datetime.datetime, datetime.date)))
+    is_num = col.map(lambda v: pd.api.types.is_number(v) and not isinstance(v, bool) and not pd.isna(v))
+    is_str = col.map(lambda v: isinstance(v, str))
+
+    out[is_ts] = pd.to_datetime(col[is_ts], errors='coerce')
+    out[is_num] = pd.to_datetime(col[is_num].astype(float), unit='D',
+                                 origin='1899-12-30', errors='coerce')
+
+    s = col[is_str].str.strip()
+    parsed = pd.Series(pd.NaT, index=s.index, dtype='datetime64[ns]')
+    for f in fmts:
+        todo = parsed.isna()
+        parsed[todo] = pd.to_datetime(s[todo], format=f, errors='coerce')
+
+    if rescue:
+        todo = parsed.isna() & (s != '')
+        parsed[todo] = pd.to_datetime(s[todo].apply(_rescue_date), errors='coerce')
+
+    out[is_str] = parsed
+    return out
+
+def check_date_format(col, n_show=15):
+    """Classifies how each raw value was written. Run it on the RAW column, e.g. df['DN']."""
+    def kind(v):
+        if v is None or (not isinstance(v, str) and pd.isna(v)):
+            return 'missing'
+        if isinstance(v, (pd.Timestamp, datetime.datetime, datetime.date)):
+            return 'real date cell'
+        if pd.api.types.is_number(v) and not isinstance(v, bool):
+            return 'number (Excel serial?)'
+        s = str(v).strip()
+        for pat, fmt, label in [(r'\d{1,2}/\d{1,2}/\d{4}', '%d/%m/%Y', 'dd/mm/yyyy'),
+                                (r'\d{1,2}/\d{1,2}/\d{2}',  '%d/%m/%y',  'dd/mm/yy')]:
+            if re.fullmatch(pat, s):
+                ok = pd.notna(pd.to_datetime(s, format=fmt, errors='coerce'))
+                return label if ok else 'right shape, impossible date (e.g. 31/02)'
+        return 'malformed text'
+
+    kinds = col.map(kind)
+    print(f"{col.name}: how the values were written")
+    print(kinds.value_counts().to_string())
+
+    bad = kinds.isin(['malformed text', 'right shape, impossible date (e.g. 31/02)'])
+    if bad.any():
+        print(f"\nExamples of the {bad.sum()} badly written values:")
+        print(col[bad].astype(str).value_counts().head(n_show).to_string())
+    return kinds
 
 def get_variable_histogram(df, col, bins=30):
     fig, ax = plt.subplots(figsize=(8, 4))
@@ -172,37 +242,6 @@ def get_variable_barplot(df, col, by=None, normalize=False, top_n=None, max_cate
 
 
 
-HEIGHTS = [5, 10, 25, 50, 75, 90, 95]
-
-def load_bp_table(pdf_path):
-    records = {}   # (sex, age, height_pct) -> dict of columns
-    with pdfplumber.open(pdf_path) as pdf:
-        for page in pdf.pages:
-            text = page.extract_text()
-            sex = 'M' if 'for Boys' in text else 'F'
-            age = None
-            for line in text.splitlines():
-                tokens = line.split()
-                idx = next((i for i, t in enumerate(tokens[:2]) if re.fullmatch(r'(50|90|95|99)th', t)), None)
-                if idx is None:
-                    continue
-                if idx == 1:
-                    age = 1 if tokens[0] == 'l' else int(tokens[0])   # girls' age 1 is printed as "l"
-                pct = int(tokens[idx][:-2])
-                nums = [int(x) for x in tokens[idx + 1:]]
-                if len(nums) != 14:
-                    raise ValueError(f"Unexpected row: {line}")
-                for h, sbp, dbp in zip(HEIGHTS, nums[:7], nums[7:]):
-                    rec = records.setdefault((sex, age, h), {})
-                    rec[f'sbp_p{pct}'] = sbp
-                    rec[f'dbp_p{pct}'] = dbp
-
-    table = (pd.DataFrame.from_dict(records, orient='index')
-               .rename_axis(['sex', 'age', 'height_pct'])
-               .reset_index())
-    return table
-
-
 def inspect_outliers(df, col, group_by=None, k=1.5, context_cols=None, n_show=20, plot=True):
     """
     Flags outliers in `col` using the IQR rule (k=1.5 mild, k=3 extreme).
@@ -270,3 +309,22 @@ def inspect_outliers(df, col, group_by=None, k=1.5, context_cols=None, n_show=20
         plt.show()
 
     return mask
+
+
+
+def build_scatter_plot(dataset, target_x, target_y,  title, color=None):
+
+    fig, ax = plt.subplots(figsize=(7,5))
+
+    if color is None:
+        sns.scatterplot(x=target_x, y=target_y, data=dataset, ax=ax)
+
+    else:
+        sns.scatterplot(x=target_x, y=target_y, data=dataset, color=color, ax=ax)
+
+    ax.set_title(title)
+
+    plt.tight_layout()
+    plt.show()
+
+    return ax
