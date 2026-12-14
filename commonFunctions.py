@@ -8,6 +8,7 @@ import datetime
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+from scipy.stats import chi2_contingency
 
 def get_categorical_variables():
     categorical_variables = [
@@ -312,15 +313,15 @@ def inspect_outliers(df, col, group_by=None, k=1.5, context_cols=None, n_show=20
 
 
 
-def build_scatter_plot(dataset, target_x, target_y,  title, color=None):
+def build_scatter_plot(dataset, target_x, target_y,  title, hue=None,  color=None):
 
     fig, ax = plt.subplots(figsize=(7,5))
 
-    if color is None:
-        sns.scatterplot(x=target_x, y=target_y, data=dataset, ax=ax)
+    if hue is None:
+        sns.scatterplot(x=target_x, y=target_y, data=dataset, color=color,ax=ax)
 
     else:
-        sns.scatterplot(x=target_x, y=target_y, data=dataset, color=color, ax=ax)
+        sns.scatterplot(x=target_x, y=target_y, data=dataset, hue=hue, ax=ax)
 
     ax.set_title(title)
 
@@ -328,3 +329,31 @@ def build_scatter_plot(dataset, target_x, target_y,  title, color=None):
     plt.show()
 
     return ax
+
+
+
+def cramers_v(x, y):
+    contingency_table = pd.crosstab(x, y)
+    chi2_statistic, _, _, _ = chi2_contingency(contingency_table)
+    
+    n = contingency_table.sum().sum()
+    phi2 = chi2_statistic / n
+    r, k = contingency_table.shape
+    phi2corr = max(0, phi2 - ((k - 1) * (r - 1)) / (n - 1))
+    k_corr = k - (k - 1) * (k - 2) / (n - 1)
+    r_corr = r - (r - 1) * (r - 2) / (n - 1)
+    v = np.sqrt(phi2corr / min(k_corr - 1, r_corr - 1))
+    
+    return v
+
+
+def build_cramer_matrix(categorical_df):
+    categorical_vars = categorical_df.columns
+
+    cramers_v_matrix = pd.DataFrame(index=categorical_vars, columns=categorical_vars)
+
+    for var1 in categorical_vars:
+        for var2 in categorical_vars:
+            cramers_v_matrix.loc[var1, var2] = cramers_v(categorical_df[var1], categorical_df[var2])
+
+    return cramers_v_matrix
