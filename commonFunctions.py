@@ -7,6 +7,7 @@ import pdfplumber
 import datetime
 import pandas as pd
 import matplotlib.pyplot as plt
+from pathlib import Path
 import seaborn as sns
 from scipy.stats import chi2_contingency
 
@@ -14,7 +15,7 @@ def get_categorical_variables():
     categorical_variables = [
         'Convenio', 'PULSOS', 'PPA', 'NORMAL X ANORMAL',
         'B2', 'SOPRO', 'HDA 1', 'HDA2', 'SEXO', 'MOTIVO1',
-        'MOTIVO2'
+        'MOTIVO2', 'Grau_Obesidade'
     ]
 
     return categorical_variables
@@ -146,6 +147,9 @@ def check_date_format(col, n_show=15):
     return kinds
 
 def get_variable_histogram(df, col, bins=30):
+    if col not in df.columns:
+        print(f"{col} not in dataframe, skipping")
+        return
     fig, ax = plt.subplots(figsize=(8, 4))
 
     if col in get_numeric_variables():
@@ -167,6 +171,9 @@ def get_variable_histogram(df, col, bins=30):
 
 
 def get_variable_boxplot(df, col, by=None):
+    if col not in df.columns:
+        print(f"{col} not in dataframe, skipping")
+        return
     if col not in get_numeric_variables():
         print(f"{col} is not numeric, skipping")
         return
@@ -184,6 +191,9 @@ def get_variable_boxplot(df, col, by=None):
 
 
 def get_variable_barplot(df, col, by=None, normalize=False, top_n=None, max_categories=30):
+    if col not in df.columns:
+        print(f"{col} not in dataframe, skipping")
+        return
     if col not in get_categorical_variables():
         print(f"{col} is not categorical, skipping")
         return
@@ -357,3 +367,52 @@ def build_cramer_matrix(categorical_df):
             cramers_v_matrix.loc[var1, var2] = cramers_v(categorical_df[var1], categorical_df[var2])
 
     return cramers_v_matrix
+
+
+def build_heatmap(data, title, labelx, labely):
+    plt.figure(figsize=(6, 4))
+    sns.heatmap(data, annot=True, fmt='.2f', cmap='Blues')
+    plt.title(title)
+    plt.xlabel(labelx)
+    plt.ylabel(labely)
+    plt.tight_layout()
+    plt.show()
+
+
+def load_bmi_reference(folder='/docs'):
+    """
+    Merges files named <sex>_<startAge>_<endAge>.xlsx (e.g. girls_0_2.xlsx, boys_2_19.xlsx)
+    into one long table with columns Sex, Month, L, M, S, P01 ... P999.
+    """
+    frames = []
+    for path in Path(folder).glob('*_*_*.xlsx'):
+        m = re.fullmatch(r'(girls|boys)_(\d+)_(\d+)', path.stem)
+        if not m:
+            continue
+        sex = 'F' if m.group(1) == 'girls' else 'M'
+        start_age = int(m.group(2))
+        df = pd.read_excel(path)
+        df.insert(0, 'Sex', sex)
+        df['_start'] = start_age                      # used to resolve overlaps
+        frames.append(df)
+
+    if not frames:
+        raise FileNotFoundError(f"No girls_*/boys_* files found in {folder}")
+
+    ref = pd.concat(frames, ignore_index=True)
+
+    # Month 24 appears in the 0-2 and 2-5 files. Keep the one from the file that
+    # starts later (standing height from age 2), not the lying-length one.
+    ref = (ref.sort_values(['Sex', 'Month', '_start'])
+              .drop_duplicates(['Sex', 'Month'], keep='last')
+              .drop(columns='_start')
+              .reset_index(drop=True))
+
+    # sanity checks
+    assert ref.isna().sum().sum() == 0, "missing values in the reference tables"
+    for sex, g in ref.groupby('Sex'):
+        gaps = g['Month'].diff().dropna()
+        assert (gaps == 1).all(), f"{sex}: months are not consecutive"
+        print(f"{sex}: months {g['Month'].min()}-{g['Month'].max()}, {len(g)} rows")
+
+    return ref
