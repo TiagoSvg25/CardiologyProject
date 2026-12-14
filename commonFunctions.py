@@ -15,7 +15,7 @@ def get_categorical_variables():
     categorical_variables = [
         'Convenio', 'PULSOS', 'PPA', 'NORMAL X ANORMAL',
         'B2', 'SOPRO', 'HDA 1', 'HDA2', 'SEXO', 'MOTIVO1',
-        'MOTIVO2', 'Grau_de_Obesidade'
+        'MOTIVO2', 'Grau_Obesidade'
     ]
 
     return categorical_variables
@@ -368,6 +368,15 @@ def build_cramer_matrix(categorical_df):
 
     return cramers_v_matrix
 
+
+def build_heatmap(data, title, labelx, labely):
+    plt.figure(figsize=(6, 4))
+    sns.heatmap(data, annot=True, fmt='.2f', cmap='Blues')
+    plt.title(title)
+    plt.xlabel(labelx)
+    plt.ylabel(labely)
+    plt.tight_layout()
+    plt.show()
 
 
 def load_bmi_reference(folder='/docs'):
