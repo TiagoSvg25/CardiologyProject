@@ -10,6 +10,8 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 import seaborn as sns
 from scipy.stats import chi2_contingency
+from sklearn.metrics import accuracy_score, recall_score, precision_score, f1_score, roc_auc_score
+
 
 def get_categorical_variables():
     categorical_variables = [
@@ -416,3 +418,15 @@ def load_bmi_reference(folder='/docs'):
         print(f"{sex}: months {g['Month'].min()}-{g['Month'].max()}, {len(g)} rows")
 
     return ref
+
+
+
+def metrics(y_true, y_pred, prob):
+    return {
+        "accuracy": accuracy_score(y_true,y_pred),
+        "sensibilidade": recall_score(y_true,y_pred),
+        "especificidade": recall_score(y_true,y_pred, pos_label=0),
+        "precisão": precision_score(y_true, y_pred, zero_division=0),
+        "f1": f1_score(y_true, y_pred, zero_division=0),
+        "auc": roc_auc_score(y_true,prob)
+    }
